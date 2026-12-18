@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# NetKit 3.2.1 | Run Get-NetKit.cmd for the menu, or see README.txt.
+# NetKit 4.0.0 | Run Get-NetKit.cmd for the menu, or see README.txt.
 [CmdletBinding()]
 param(
   [string]$Root,
@@ -31,7 +31,7 @@ $baseItem=Get-Item -LiteralPath $Root -Force
 if (!$baseItem.PSIsContainer -or $baseItem.PSProvider.Name -ne 'FileSystem') { throw 'Choose an existing filesystem folder.' }
 $Root=$baseItem.FullName
 if ($Verify -and $Force) { throw 'Use -Verify or -Force separately.' }
-$UA='NetKit/3.2.1 (Windows; portable diagnostics)'
+$UA='NetKit/4.0.0 (Windows; portable diagnostics)'
 $curlPath=if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\curl.exe' }
 $catalog=New-Object 'System.Collections.Generic.List[object]'
 $Manual=New-Object 'System.Collections.Generic.List[string]'
@@ -510,6 +510,33 @@ function Import-Portable {
   Export-Guide $Root
 }
 
+function Get-ManualPath {
+  $sibling=Join-Path ([IO.Path]::GetDirectoryName($kitHome)) 'Manual\index.html'
+  if (Test-Path -LiteralPath $sibling -PathType Leaf) { return $sibling }
+  $local=Join-Path $kitHome 'index.html'
+  if (Test-Path -LiteralPath $local -PathType Leaf) { return $local }
+}
+function Write-LinkedManual($Root,$rows) {
+  $json=ConvertTo-Json -InputObject @($rows) -Depth 4 -Compress
+  $json | Set-Content -LiteralPath (Join-Path $Root 'Docs\Inventory.json') -Encoding UTF8
+  $template=Get-ManualPath
+  if (!$template) { return }
+  $page=[IO.File]::ReadAllText($template)
+  $start='<script type="application/json" id="kit-data">'
+  $i=$page.IndexOf($start,[StringComparison]::Ordinal)
+  if ($i -lt 0) { Write-Warning 'Update Manual/index.html to link the inventory.'; return }
+  $i+=$start.Length
+  $end=$page.IndexOf('</script>',$i,[StringComparison]::Ordinal)
+  if ($end -lt 0) { throw 'Incomplete manual template.' }
+  $dest=Join-Path $Root 'index.html'
+  if ((Test-Path -LiteralPath $dest) -and !([IO.File]::ReadAllText($dest).Contains('<title>Network Field Manual</title>'))) { throw "Unrelated index.html found at $dest" }
+  $tmp=Join-Path $Root ('.manual-'+[guid]::NewGuid().ToString('N')+'.tmp')
+  try {
+    [IO.File]::WriteAllText($tmp,($page.Substring(0,$i)+$json.Replace('<','\u003c')+$page.Substring($end)))
+    Copy-Checked $tmp $dest
+  } finally { [IO.File]::Delete($tmp) }
+}
+
 function Export-Guide($Root) {
   $folder=Join-Path $Root 'Docs'
   New-Folder $folder
@@ -542,6 +569,7 @@ function Export-Guide($Root) {
     $ver=if ($meta.Version) { $meta.Version } else { '-' }
     [pscustomobject]@{Tool=$item.Id;Status=$state;Purpose=$notes[$item.Id];Version=$ver;BuiltUTC=$date;Access=$access;Folder=$item.Dest;Profiles=$item.Profiles -join ', ';Source=$item.Page}
   }
+  Write-LinkedManual $Root $rows
   $rows | Export-Csv -LiteralPath (Join-Path $folder 'Inventory.csv') -NoTypeInformation -Encoding UTF8
   $rows | ForEach-Object { "[$($_.Status)] $($_.Tool)  $($_.Version)  $($_.BuiltUTC)"; $_.Purpose; $_.Folder; '' } |
     Set-Content -LiteralPath (Join-Path $folder 'Field-Guide.txt') -Encoding UTF8
@@ -560,7 +588,7 @@ article{background:white;padding:18px;border-radius:8px;border-top:4px solid #bc
 article.ok{border-color:#008877}strong{float:right;color:#536876;font-size:13px}.ok strong{color:#007064}
 h2{margin:0;font-size:19px}small{display:block;color:#425f72}a{color:#006969}
 @media print{article{break-inside:avoid}input{display:none}section{display:block}}
-</style><header><b>NETKIT &nbsp; / &nbsp; 3.2.1</b><h1>Field inventory</h1>
+</style><header><b>NETKIT &nbsp; / &nbsp; 4.0.0</b><h1>Field inventory</h1>
 $count of $($rows.Count) catalog entries intact &nbsp; | &nbsp; $stamp local time</header>
 <main><p><a href="../index.html#netkit">Field desk</a> &nbsp; / &nbsp; <a href="../index.html#triage">Guided triage</a> &nbsp; / &nbsp; <a href="../index.html#library">Learning library</a></p>Intact means recorded files match their local SHA256 baseline. Profiles intentionally omit tools.
 A dash means no version or build date is available. Versions are inferred. Refresh with -Inventory.
@@ -573,6 +601,9 @@ A dash means no version or build date is available. Versions are inferred. Refre
     $link='../'+$row.Folder.Replace('\','/')+'/'
     $loc=if ($class -eq 'ok') { "<a href='$link'>$($row.Folder)</a>" } else { $row.Folder }
     "<article class='$class'><strong>$st</strong><h2>$($row.Tool)</h2>$($row.Purpose)<p>$loc</p><small>Version $v &middot; Built $($row.BuiltUTC) UTC<br>$($row.Access)<br>$($row.Profiles)</small><a href='$($row.Source)'>Publisher page (online)</a></article>"
+  }
+  if (!(Test-Path -LiteralPath (Join-Path $Root 'index.html'))) {
+    $html=$html -replace '<main><p>.*?</p>Intact','<main>Intact'
   }
   @($html)+$cards+@('</section>Manual extras include Cisco, Prolific and WCH console drivers. See README.txt for preparation and offline checks.</main></html>') |
     Set-Content -LiteralPath (Join-Path $folder 'Inventory.html') -Encoding UTF8
@@ -676,7 +707,7 @@ function Sync-Kit($parent,$sourceRoot) {
     $issue=Test-Package $src
     if ($issue) { throw "$($item.Id) in master: $issue. Repair before sync." }
   }
-  foreach ($name in 'Get-NetKit.ps1','Get-NetKit.cmd','Field.cmd','README.txt','index.html') {
+  foreach ($name in 'Get-NetKit.ps1','Get-NetKit.cmd','Field.cmd','README.txt') {
     Copy-Checked (Join-Path $kitHome $name) (Join-Path $Root $name)
   }
   foreach ($item in $items) {
@@ -740,7 +771,7 @@ function Export-NetDrivers {
 function Show-Manager {
   $pick='Essential'
   :manager while ($true) {
-    Write-Host "NETKIT 3.2.1   |   $Root   |   $pick" -ForegroundColor Cyan
+    Write-Host "NETKIT 4.0.0   |   $Root   |   $pick" -ForegroundColor Cyan
     Write-Host '1  Choose profile     2  Download missing / repair     3  Check sources'
     Write-Host '4  Update changed     5  Verify profile                6  Export inventory'
     Write-Host '7  Clean backups      8  Sync all installed to USB     9  List profile'
@@ -779,7 +810,13 @@ function Show-Manager {
         if ($action -eq 'W') { $params.Watch=$true }
       }
       '9' { $params.List=$true }
-      'L' { Invoke-Item -LiteralPath (Join-Path $kitHome 'index.html'); continue manager }
+      'L' {
+        $page=Join-Path $Root 'index.html'
+        if (!(Test-Path -LiteralPath $page)) { $page=Get-ManualPath }
+        if ($page) { Invoke-Item -LiteralPath $page }
+        else { Write-Host 'Add Manual beside NetKit and run 6, or use Docs\Inventory.html.' }
+        continue manager
+      }
       'M' {
         $hits=@(Find-ManualCopies $Root | Sort-Object Id,Path)
         for ($i=0;$i -lt $hits.Count;$i++) { Write-Host "$($i+1)  $($hits[$i].Id)  $($hits[$i].Path)" }

@@ -5,7 +5,7 @@ set "PATH=%CD%\Tools\Console\PuTTY;%CD%\Tools\Perf\PsPing;%PATH%"
 if exist Tools\Perf\iperf3\ for /r "Tools\Perf\iperf3" %%F in (iperf3.exe) do if exist "%%~fF" set "PATH=%%~dpF;%PATH%"
 :menu
 cls
-echo  NETKIT 3.2.1    /    OFFLINE FIELD DESK
+echo  NETKIT 4.0.0    /    OFFLINE FIELD DESK
 echo.
 echo    1   No connectivity      Adapter, addressing, routes and ARP
 echo    2   DHCP and DNS         Lease details and lookup tools
@@ -36,7 +36,14 @@ if errorlevel 2 goto dns
 if errorlevel 1 goto network
 goto done
 :manual
-start "" "%CD%\index.html"
+if exist "index.html" (
+  start "" "%CD%\index.html"
+) else if exist "..\Manual\index.html" (
+  start "" "%CD%\..\Manual\index.html"
+) else (
+  echo Standalone NetKit. Add Manual beside NetKit, then run option 6 in Get-NetKit.
+  goto wait
+)
 goto menu
 :fallback
 echo Choice is unavailable. Opening the text guide and command prompt.

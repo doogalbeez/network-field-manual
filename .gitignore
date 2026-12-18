@@ -1,4 +1,9 @@
-# Local kits and field evidence
+# Keep local tools, inventory, linked HTML and diagnostics out of Git.
+/NetKit/*
+!/NetKit/Field.cmd
+!/NetKit/Get-NetKit.cmd
+!/NetKit/Get-NetKit.ps1
+!/NetKit/README.txt
 /Tools/
 /Installers/
 /Drivers/
@@ -9,17 +14,18 @@
 /Extras/
 /Docs/
 /.staging-*/
-/NetKit/
 /_downloads/
 *.pcap
 *.pcapng
 *.etl
 *.log
 *.zip
+!/downloads/NetKit.zip
 *.iso
 *.exe
 *.msi
 *.key
 *.ppk
 *.pem
-.env
+.env*
+__pycache__/
