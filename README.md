@@ -23,3 +23,11 @@ Copy index.html, Get-NetKit.ps1, Get-NetKit.cmd, Field.cmd and README.txt togeth
 The root index.html contains the manual, field links and search index. Keep it self-contained for file access. Bump VERSION in sw.js after site changes so installed copies refresh. Publish from the repository root. Build personal kits outside your public checkout. Never commit generated inventories, third-party binaries, logs, packet captures, configuration exports or keys.
 
 Configuration examples are templates. Validate them in a lab before production use.
+
+## December 18, 2026 update · NetKit 3.2.1
+
+Open **Triage → Source review and corrections** for the dated comparison, linked references and review limits. Selected topics include DHCP, shared addressing, Wi-Fi, UniFi recovery, Catalyst release selection, public TLS certificates and CMMC assessment requirements. The calculator handles point-to-point /31 and host /32 cases separately.
+
+The Windows launcher now supplies its folder explicitly. The script resolves blank or omitted roots from the saved script path. Restart the manager after replacing the files. If an error recurs, capture the menu selection and script line number.
+
+Verification covered PowerShell 7 startup and simulated imports, a directory-based USB sync and JavaScript tests for all articles, task plans, reachable triage nodes and IPv4 prefix lengths. Content checks were targeted. Windows PowerShell 5.1, physical WinPE boot and device configurations still require validation on the intended systems.

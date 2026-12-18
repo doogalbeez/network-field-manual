@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-pushd "%~dp0" || exit /b 1
+pushd "%~dp0." || exit /b 1
 set "PATH=%CD%\Tools\Console\PuTTY;%CD%\Tools\Perf\PsPing;%PATH%"
 if exist Tools\Perf\iperf3\ for /r "Tools\Perf\iperf3" %%F in (iperf3.exe) do if exist "%%~fF" set "PATH=%%~dpF;%PATH%"
 :menu
 cls
-echo  NETKIT 3.2    /    OFFLINE FIELD DESK
+echo  NETKIT 3.2.1    /    OFFLINE FIELD DESK
 echo.
 echo    1   No connectivity      Adapter, addressing, routes and ARP
 echo    2   DHCP and DNS         Lease details and lookup tools
@@ -100,7 +100,7 @@ if exist Docs\Inventory.html start "" "%CD%\Docs\Inventory.html"
 if exist Docs\Field-Guide.txt (type Docs\Field-Guide.txt) else type README.txt
 goto wait
 :verify
-call "%~dp0Get-NetKit.cmd" -Verify -Profile Installed
+call ".\Get-NetKit.cmd" -Root "." -Verify -Profile Installed
 goto wait
 :tools
 call :open Tools

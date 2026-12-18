@@ -1,4 +1,4 @@
-NETWORK FIELD MANUAL + NETKIT 3.2.0
+NETWORK FIELD MANUAL + NETKIT 3.2.1
 
 Open index.html for guided triage, the library, diagrams and field tools.
 Use a browser on the USB or host computer. No local web server is needed.
@@ -9,6 +9,7 @@ and README.txt together. Run menu 6, then 8 to refresh the USB.
 The public website has the lessons only. Your inventory is generated
 locally and is never uploaded by the manager.
 
+MANUAL APPLICATION IMPORT
 Close the previous manager, then launch Get-NetKit.cmd and press M.
 Select a numbered candidate or F to specify a tool ID and source path.
 A ZIP imports its contents. An EXE imports just that file. For companion
@@ -40,7 +41,7 @@ Sysinternals. -Only NAME -Force switches to the online package.
 Profiles are unchanged. MobaXterm is in Complete and, after registration,
 Installed. Sync uses all present managed packages.
 
-NETKIT 3.2.0   |   LOCAL SYSINTERNALS IMPORT
+NETKIT 3.2.1   |   LOCAL SYSINTERNALS IMPORT
 Keep the existing Tools folder. Run Get-NetKit.cmd and press S, or use
 Get-NetKit.cmd -ImportSysinternals. No downloads or profile change needed.
 
@@ -61,7 +62,7 @@ Standalone PsPing and TCPView have separate entries. Menu option 9
 lists a profile, not the inventory. Use Installed for local verification.
 Sync again with option 8 if the USB already has NetKit.
 
-NETKIT 3.2.0  /  MEDICAT USB                               WINDOWS x64
+NETKIT 3.2.1  /  MEDICAT USB                               WINDOWS x64
 =====================================================================
 BUILD ONCE ON A CONNECTED WINDOWS PC
 1. Extract the full NetKit folder somewhere writable, e.g. C:\Tools\NetKit.

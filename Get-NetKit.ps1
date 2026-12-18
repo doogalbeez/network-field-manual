@@ -1,8 +1,8 @@
 #requires -Version 5.1
-# NetKit 3.2.0 | Run Get-NetKit.cmd for the menu, or see README.txt.
+# NetKit 3.2.1 | Run Get-NetKit.cmd for the menu, or see README.txt.
 [CmdletBinding()]
 param(
-  [string]$Root=$PSScriptRoot,
+  [string]$Root,
   [ValidateSet('Essential','Enterprise','Recovery','Complete','Installed')]
   [string]$Profile='Essential',
   [string[]]$Only,[switch]$List,[switch]$Verify,[switch]$Force,[switch]$IncludeIsos,
@@ -11,11 +11,27 @@ param(
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
-$baseItem=Get-Item -LiteralPath $Root
+# Resolve once after parameter binding, including Windows PowerShell -File calls.
+$entryScript=$PSCommandPath
+if ([string]::IsNullOrWhiteSpace($entryScript)) { $entryScript=$MyInvocation.MyCommand.Path }
+if ([string]::IsNullOrWhiteSpace($entryScript)) { throw 'Run the saved Get-NetKit.ps1 file or Get-NetKit.cmd, not a pasted selection.' }
+$kitHome=[IO.Path]::GetDirectoryName($entryScript)
+if ([string]::IsNullOrWhiteSpace($kitHome)) { throw 'Cannot locate the NetKit folder. Extract the ZIP before launching.' }
+if ([string]::IsNullOrWhiteSpace($Root)) { $Root=$kitHome }
+if ($PSBoundParameters.ContainsKey('SyncTo') -and [string]::IsNullOrWhiteSpace($SyncTo)) { throw 'Select a USB destination, for example -SyncTo E:\.' }
+function Format-KitError($failure) {
+  $where=$failure.InvocationInfo.ScriptLineNumber
+  "Get-NetKit.ps1 line $where - $($failure.Exception.Message)"
+}
+trap {
+  Write-Host (Format-KitError $_) -ForegroundColor Red
+  exit 1
+}
+$baseItem=Get-Item -LiteralPath $Root -Force
 if (!$baseItem.PSIsContainer -or $baseItem.PSProvider.Name -ne 'FileSystem') { throw 'Choose an existing filesystem folder.' }
 $Root=$baseItem.FullName
 if ($Verify -and $Force) { throw 'Use -Verify or -Force separately.' }
-$UA='NetKit/3.2.0 (Windows; portable diagnostics)'
+$UA='NetKit/3.2.1 (Windows; portable diagnostics)'
 $curlPath=if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\curl.exe' }
 $catalog=New-Object 'System.Collections.Generic.List[object]'
 $Manual=New-Object 'System.Collections.Generic.List[string]'
@@ -475,6 +491,7 @@ function Import-Portable {
     if ($found.Count -ne 1) { throw 'Specify one ZIP, executable or dedicated folder using -SourcePath.' }
     $SourcePath=$found[0].Path
   }
+  if ([string]::IsNullOrWhiteSpace($SourcePath)) { throw 'Select a local archive, application or folder.' }
   $localSource=Get-Item -LiteralPath $SourcePath
   Assert-PlainPath $localSource.FullName
   if ($localSource.PSIsContainer) {
@@ -543,7 +560,7 @@ article{background:white;padding:18px;border-radius:8px;border-top:4px solid #bc
 article.ok{border-color:#008877}strong{float:right;color:#536876;font-size:13px}.ok strong{color:#007064}
 h2{margin:0;font-size:19px}small{display:block;color:#425f72}a{color:#006969}
 @media print{article{break-inside:avoid}input{display:none}section{display:block}}
-</style><header><b>NETKIT &nbsp; / &nbsp; 3.2.0</b><h1>Field inventory</h1>
+</style><header><b>NETKIT &nbsp; / &nbsp; 3.2.1</b><h1>Field inventory</h1>
 $count of $($rows.Count) catalog entries intact &nbsp; | &nbsp; $stamp local time</header>
 <main><p><a href="../index.html#netkit">Field desk</a> &nbsp; / &nbsp; <a href="../index.html#triage">Guided triage</a> &nbsp; / &nbsp; <a href="../index.html#library">Learning library</a></p>Intact means recorded files match their local SHA256 baseline. Profiles intentionally omit tools.
 A dash means no version or build date is available. Versions are inferred. Refresh with -Inventory.
@@ -660,7 +677,7 @@ function Sync-Kit($parent,$sourceRoot) {
     if ($issue) { throw "$($item.Id) in master: $issue. Repair before sync." }
   }
   foreach ($name in 'Get-NetKit.ps1','Get-NetKit.cmd','Field.cmd','README.txt','index.html') {
-    Copy-Checked (Join-Path $PSScriptRoot $name) (Join-Path $Root $name)
+    Copy-Checked (Join-Path $kitHome $name) (Join-Path $Root $name)
   }
   foreach ($item in $items) {
     $copyFrom=Join-Path $sourceRoot $item.Dest
@@ -723,7 +740,7 @@ function Export-NetDrivers {
 function Show-Manager {
   $pick='Essential'
   :manager while ($true) {
-    Write-Host "NETKIT 3.2.0   |   $Root   |   $pick" -ForegroundColor Cyan
+    Write-Host "NETKIT 3.2.1   |   $Root   |   $pick" -ForegroundColor Cyan
     Write-Host '1  Choose profile     2  Download missing / repair     3  Check sources'
     Write-Host '4  Update changed     5  Verify profile                6  Export inventory'
     Write-Host '7  Clean backups      8  Sync all installed to USB     9  List profile'
@@ -747,7 +764,7 @@ function Show-Manager {
       '5' { $params.Verify=$true }
       '6' { $params.Inventory=$true }
       '7' {
-        & $PSCommandPath -Root $Root -Cleanup
+        & $entryScript -Root $Root -Cleanup
         if ((Read-Host 'Type DELETE to remove listed backups') -ne 'DELETE') { continue manager }
         $params.Cleanup=$true
         $params.Apply=$true
@@ -756,13 +773,13 @@ function Show-Manager {
         $drive=Read-Host 'USB data drive letter (example E)'
         if ($drive -notmatch '^[A-Za-z]$') { continue manager }
         $params.SyncTo=$drive+':\'
-        try { & $PSCommandPath -Root $Root -SyncTo $params.SyncTo -Preview } catch { Write-Warning $_.Exception.Message; continue manager }
+        try { & $entryScript -Root $Root -SyncTo $params.SyncTo -Preview } catch { Write-Warning (Format-KitError $_); continue manager }
         if ($LASTEXITCODE -ne 0) { continue manager }
         if ((Read-Host 'Includes Apps and Extras. Type SYNC to proceed') -ne 'SYNC') { continue manager }
         if ($action -eq 'W') { $params.Watch=$true }
       }
       '9' { $params.List=$true }
-      'L' { Invoke-Item -LiteralPath (Join-Path $PSScriptRoot 'index.html'); continue manager }
+      'L' { Invoke-Item -LiteralPath (Join-Path $kitHome 'index.html'); continue manager }
       'M' {
         $hits=@(Find-ManualCopies $Root | Sort-Object Id,Path)
         for ($i=0;$i -lt $hits.Count;$i++) { Write-Host "$($i+1)  $($hits[$i].Id)  $($hits[$i].Path)" }
@@ -772,7 +789,7 @@ function Show-Manager {
           Write-Host ($portable.Keys -join ', ')
           $params.ImportTool=Read-Host 'Tool ID'
           $params.SourcePath=(Read-Host 'Path to ZIP, executable or dedicated folder').Trim('"')
-          if (!$params.ImportTool -or !$params.SourcePath) { continue manager }
+          if ([string]::IsNullOrWhiteSpace($params.ImportTool) -or [string]::IsNullOrWhiteSpace($params.SourcePath)) { continue manager }
         } elseif ($answer -match '^[1-9]\d{0,5}$' -and [int]$answer -le $hits.Count) {
           $hit=$hits[([int]$answer-1)]
           $params.ImportTool=$hit.Id
@@ -785,7 +802,7 @@ function Show-Manager {
       'D' { $params.ExportDrivers=$true }
       default { continue manager }
     }
-    try { & $PSCommandPath @params } catch { Write-Warning $_.Exception.Message }
+    try { & $entryScript @params } catch { Write-Warning (Format-KitError $_) }
   }
 }
 $copyFrom=$null
@@ -855,7 +872,7 @@ $results=foreach ($item in $selection) {
       $detail=''
     }
   } catch {
-    $detail=$_.Exception.Message
+    $detail=Format-KitError $_
     $status='FAILED'
     Write-Warning "$($item.Id) - $detail"
     $Manual.Add("$($item.Id) -> $($item.Page) ($($item.Dest))")
