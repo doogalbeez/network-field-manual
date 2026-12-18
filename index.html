@@ -115,11 +115,11 @@ th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);font-v
     <input id="q" type="search" placeholder="Search anything: wifi is slow, vlan, 3.13.1, what is ARP" autocomplete="off" aria-label="Search the manual">
   </div>
   <nav id="tabs" aria-label="Sections">
-    <a href="#triage">Triage</a><a href="#planner">Planner</a><a href="#library">Library</a><a href="#diagrams">Diagrams</a><a href="#controls">Controls</a><a href="#tools">Tools</a>
+    <a href="#triage">Triage</a><a href="#netkit">NetKit</a><a href="#planner">Planner</a><a href="#library">Library</a><a href="#diagrams">Diagrams</a><a href="#controls">Controls</a><a href="#tools">Tools</a>
   </nav>
 </header>
 <main id="view"></main>
-<script>var NFM_OFFLINE="2026-11-12";</script>
+<script>var NFM_OFFLINE="2026-12-18";</script>
 <script>
 "use strict";
 /* ===================== CONTROLS (CMMC / NIST SP 800-171 Rev 2) ===================== */
@@ -783,6 +783,7 @@ function swp(a,b){if(a.length!==b.length)return false;for(let i=0;i<a.length-1;i
 function lev(a,b){if(Math.abs(a.length-b.length)>2)return 3;let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}return p[b.length];}
 let IDX=null;
 function buildIndex(){IDX=[];const add=(type,id,title,tags,body,sub)=>IDX.push({type,id,title,sub,tw:toks(title),gw:toks(tags),body:" "+norm(body)+" "});
+ FIELD_TASKS.forEach(([key,title,tools,note])=>add("Field",key,title,"NetKit "+tools,note,tools));
  T.forEach(t=>add("Task",t.id,t.t,t.g,t.sum+" "+t.steps.map(s=>s[1]).join(" "),t.sum));
  A.forEach(a=>add("Article",a.id,a.t,a.g,a.b+" "+a.w.join(" ")+" "+a.x.join(" "),a.b));
  G.forEach(g=>add("Term",g[0],g[0],"",g[1],g[1]));
@@ -876,6 +877,8 @@ function articleHTML(a){const sec=(n,title,body)=>'<details '+(st.depth>=n?"open
  h+=sec(2,"On the job",'<ul>'+a.w.map(x=>'<li>'+rich(x)+'</li>').join("")+'</ul>'+(a.extra||"")+(a.d2?fig(a.d2):""));
  h+=sec(3,"Expert notes",'<ul>'+a.x.map(x=>'<li>'+rich(x)+'</li>').join("")+'</ul>');
  const rel=T.filter(t=>t.read&&t.read.includes(a.id));
+ const field=FIELD_TASKS.find(task=>task[4].includes(a.id));
+ if(field)h+='<p><button class="btn" data-act="field" data-id="'+field[0]+'">Field tools &middot; '+esc(field[2])+'</button></p>';
  if(rel.length)h+='<h3>Put it to work</h3><div class="row">'+rel.map(t=>'<button type="button" class="btn" data-act="task" data-id="'+t.id+'">'+esc(t.t)+'</button>').join("")+'</div>';
  return h+'</section>';}
 function viewLibrary(){const dp='<div class="row"><span class="muted">Open sections down to</span><div class="seg" role="group" aria-label="Depth">'+[[1,"Novice"],[2,"Working"],[3,"Expert"]].map(d=>'<button type="button" data-act="depth" data-v="'+d[0]+'" aria-pressed="'+(st.depth===d[0])+'">'+d[1]+'</button>').join("")+'</div></div>';
@@ -900,37 +903,62 @@ function viewTriage(){const TR=globalThis.TRIAGE;if(!TR)return '<p>The triage gu
   if(n.c)h+='<h3>Run these</h3><pre>'+esc(n.c.join("\n"))+'</pre>';
   if(n.a)h+='<h3>Read</h3><div class="row">'+n.a.map(x=>{const a=A.find(z=>z.id===x);return a?'<button type="button" class="btn" data-act="art" data-id="'+x+'">'+esc(a.t)+'</button>':"";}).join("")+'</div>';
   if(n.t){const t=T.find(z=>z.id===n.t);if(t)h+='<h3>Step-by-step plan</h3><div class="row"><button type="button" class="btn pri" data-act="task" data-id="'+n.t+'">'+esc(t.t)+'</button></div>';}}
+ if(!n.q)h+='<p><a class="btn" href="#netkit">Find a field tool</a></p>';
  if(trail.length)h+='<div class="row"><button type="button" class="btn" data-act="triback">Back one step</button><button type="button" class="btn" data-act="trireset">Start over</button></div>';
  h+='</section>';
  if(!trail.length){const pick=["sitedown","console","kit","logs","quickref","leds"].map(x=>A.find(z=>z.id===x)).filter(Boolean);
   h+='<section class="card"><h3>Keep handy</h3><div class="grid">'+pick.map(a=>'<button type="button" class="item" data-act="art" data-id="'+a.id+'"><b>'+esc(a.t)+'</b></button>').join("")+'</div></section>';}
  return h;}
+// Each field task links to existing library lessons. Keep this data inline for file:// use.
+const FIELD_TASKS=[
+ ["1","No network connection","NetworkInterfacesView","Check the adapter, address and default route. Compare with a working device on the same network before changing settings.",["sitedown","tsl1","arp"]],
+ ["2","Address or name lookup fails","dhcptest and DNSDataView","Check the lease and DNS server. If an internal service works by address, compare its name lookup against the expected record.",["tsdhcp","tsdns","dnsdeep"]],
+ ["3","Slow transfers or packet loss","iperf3, PsPing and WinMTR","Compare a wired LAN test with the affected path. A slow intermediate hop alone does not locate the bottleneck.",["perf","icmp","mtu"]],
+ ["4","Wi-Fi drops","WifiInfoView","Record the connected access point and signal at the problem location. Compare with a wired client before blaming the uplink.",["wifiassoc","rf","survey"]],
+ ["5","Switch console or USB adapter","PuTTY, Tera Term, MobaXterm and USBDeview","Identify the COM port and confirm speed and flow control in the device documentation. Read the console output before making changes.",["console","kit","oob"]],
+ ["6","Application connection fails","TCPView, Wireshark and Pktmon","Check the local process and remote endpoint. Start with a saved trace. Live capture requires appropriate permissions and driver support.",["capture","transport","tls"]],
+ ["7","Save evidence for handoff","Field.cmd and Reports","Save a snapshot before changing anything. Record the time, affected users and symptoms. In WinPE the snapshot describes the boot environment. Review sensitive details before sharing.",["logs","docs","change"]]
+];
+function fieldCard(task){
+ const [key,title,tools,note,topics]=task;
+ const lessons=topics.map(id=>A.find(a=>a.id===id)).filter(Boolean);
+ return '<section class="card" id="field-'+key+'"><div class="row"><span class="chip">Field.cmd &middot; '+key+'</span><b>'+esc(title)+'</b></div><p>'+esc(note)+'</p><p class="muted">'+esc(tools)+'</p><div class="row">'+lessons.map(a=>'<button class="btn" data-act="art" data-id="'+a.id+'">'+esc(a.t)+'</button>').join("")+'</div></section>';
+}
+function viewNetkit(){
+ const local=location.protocol==="file:";
+ const start=local
+  ? '<p>Open <code>Field.cmd</code> beside this manual on Windows. Match the menu number to a task below. For a fresh kit, run <code>Get-NetKit.cmd</code> and choose 6 to generate the inventory first.</p><div class="row"><a class="btn pri" href="Docs/Inventory.html">Local inventory</a><a class="btn" href="README.txt">Setup guide</a></div>'
+  : '<p>Use the lessons here on any device. For Windows or MediCat, download the repo while online, extract it and run <code>Get-NetKit.cmd</code>. Choose 1 then 2 for Enterprise, then 2 to build. Choose 8 to sync to the USB data partition.</p><div class="row"><a class="btn pri" href="https://github.com/doogalbeez/network-field-manual/archive/refs/heads/main.zip">Download Windows kit</a><a class="btn" href="https://github.com/doogalbeez/network-field-manual#readme">Setup guide</a></div>';
+ return '<section class="card"><h2>NetKit field desk</h2>'+start+'<p class="muted">Tools vary by profile. The ZIP includes the manual and downloader. Third-party utilities download separately. Use M in the manager for a local portable app such as MobaXterm.</p><a class="btn" href="#triage">Start guided triage</a></section>'+FIELD_TASKS.map(fieldCard).join("");
+}
 function viewTools(){return '<section class="card"><h2>Subnet calculator</h2><form id="sf" class="row"><input id="sn" style="flex:1;min-width:180px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-family:var(--mono)" value="10.10.20.77/26" aria-label="Address and prefix or mask"><button class="btn pri" type="submit">Calculate</button></form><div id="so"></div><p class="muted">Enter an address with a prefix (10.10.20.77/26) or a mask (10.10.20.77 255.255.255.192).</p></section>';}
 function subnetOut(){const el=document.getElementById("so");if(!el)return;const r=subnet(document.getElementById("sn").value);
  el.innerHTML=r?'<div class="tw"><table><tr><th>Network</th><td>'+r.net+'/'+r.prefix+'</td></tr><tr><th>Mask</th><td>'+r.mask+'</td></tr><tr><th>Wildcard</th><td>'+r.wild+'</td></tr><tr><th>Usable range</th><td>'+r.first+' to '+r.last+'</td></tr><tr><th>Broadcast</th><td>'+r.bc+'</td></tr><tr><th>Usable hosts</th><td>'+r.hosts.toLocaleString()+'</td></tr></table></div>':'<p class="warn">That is not a valid IPv4 address and prefix. Try 192.168.1.10/24.</p>';}
 function viewSearch(){const r=search(st.q);let h='<div class="row"><h2>Results for "'+esc(st.q)+'"</h2><button type="button" class="btn" data-act="clear">Clear</button></div>';
  if(r.extra.length)h+='<p class="muted">Also looking for: '+esc(r.extra.slice(0,8).join(", "))+'</p>';
  if(!r.hits.length)return h+'<p>Nothing matched. Try a simpler word, a protocol name, or describe the symptom.</p>';
- h+='<div class="list">'+r.hits.map(x=>{const d=x.d;const act={Task:"task",Article:"art",Control:"ctl",Diagram:"dg",Term:""}[d.type];
+ h+='<div class="list">'+r.hits.map(x=>{const d=x.d;const act={Field:"field",Task:"task",Article:"art",Control:"ctl",Diagram:"dg",Term:""}[d.type];
   return '<button type="button" class="item" '+(act?'data-act="'+act+'" data-id="'+esc(d.id)+'"':'style="cursor:default"')+'><div class="row"><span class="chip">'+d.type+'</span><b>'+esc(d.title)+'</b></div><span>'+esc(d.sub.length>170?d.sub.slice(0,170)+"...":d.sub)+'</span></button>';}).join("")+'</div>';return h;}
 function render(keep){const v=document.getElementById("view");
  document.querySelectorAll("#tabs a").forEach(a=>{if(a.getAttribute("href")==="#"+st.tab&&!st.q)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  document.getElementById("lv1").setAttribute("aria-pressed",st.level===1);document.getElementById("lv2").setAttribute("aria-pressed",st.level===2);
- v.innerHTML=st.q?viewSearch():({triage:viewTriage,planner:viewPlanner,library:viewLibrary,diagrams:viewDiagrams,controls:viewControls,tools:viewTools}[st.tab]||viewPlanner)();
+ v.innerHTML=st.q?viewSearch():({triage:viewTriage,planner:viewPlanner,library:viewLibrary,diagrams:viewDiagrams,controls:viewControls,tools:viewTools,netkit:viewNetkit}[st.tab]||viewPlanner)();
  if(st.tab==="tools"&&!st.q)subnetOut();
- if(!keep)window.scrollTo(0,0);}
+ if(!keep)window.scrollTo(0,0);
+ if(st.tab==="netkit"&&st.fieldKey){const card=document.getElementById("field-"+st.fieldKey);if(card)card.scrollIntoView({block:"center"});st.fieldKey=null;}}
 function go(tab){st.q="";document.getElementById("q").value="";st.tab=tab;if(location.hash!=="#"+tab)location.hash=tab;else render();}
 function init(){
  setTask("mgmt");
  if(OFF){const b=document.createElement("span");b.className="chip";b.textContent="Built "+OFF;b.id="swst";document.querySelector("h1").appendChild(document.createTextNode(" "));document.querySelector("h1").appendChild(b);}
- const h=location.hash.slice(1);if(["triage","planner","library","diagrams","controls","tools"].includes(h))st.tab=h;
- window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["triage","planner","library","diagrams","controls","tools"].includes(h)){st.tab=h;if(h==="library"&&st._keepArt){st._keepArt=false;}else if(h==="library"){st.article=null;}st.q="";document.getElementById("q").value="";render();}});
+ const h=location.hash.slice(1);if(["triage","planner","library","diagrams","controls","tools","netkit"].includes(h))st.tab=h;
+ window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["triage","planner","library","diagrams","controls","tools","netkit"].includes(h)){st.tab=h;if(h==="library"&&st._keepArt){st._keepArt=false;}else if(h==="library"){st.article=null;}st.q="";document.getElementById("q").value="";render();}});
  document.addEventListener("input",e=>{if(e.target.id!=="lf")return;const ws=e.target.value.toLowerCase().split(/\s+/).filter(Boolean);let n=0;
   document.querySelectorAll(".lsec").forEach(sec=>{let any=false;sec.querySelectorAll(".item").forEach(b=>{const ok=ws.every(w=>b.dataset.k.includes(w));b.hidden=!ok;if(ok){any=true;n++;}});sec.hidden=!any;});
   const g=document.getElementById("gls");if(g)g.hidden=ws.length>0;const m=document.getElementById("lfm");if(m)m.textContent=ws.length?(n?n+" topics match.":"No topic names match. Try the search box at the top, which looks inside the articles."):"Type to narrow the list. The search box at the top looks inside the articles too.";});
  let tm;document.getElementById("q").addEventListener("input",e=>{clearTimeout(tm);tm=setTimeout(()=>{st.q=e.target.value.trim();render();},180);});
  document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act,id=b.dataset.id;
   if(a==="level"){st.level=+b.dataset.v;st.fam="";if(st.level===1)st.cf=0;save();render(true);}
+  else if(a==="field"){st.fieldKey=id;go("netkit");}
   else if(a==="task"){setTask(id);st.note="";st.free="";go("planner");}
   else if(a==="art"){st.article=id;st._keepArt=true;if(st.tab==="library"&&!st.q){st._keepArt=false;render();}else go("library");}
   else if(a==="back"){st.article=null;render();}
@@ -2276,7 +2304,7 @@ boot_unifi:{r:"Read the status light first. Then check power and uplink, try a f
 </script>
 <script>if(typeof document!=="undefined")init();</script>
 <script>
-if("serviceWorker" in navigator&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{const b=document.getElementById("swst");if(b)b.textContent+=", saved for offline";}).catch(()=>{});}
+if(location.protocol==="https:"&&"serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{const b=document.getElementById("swst");if(b)b.textContent+=", saved for offline";}).catch(()=>{});}
 </script>
 </body>
 </html>

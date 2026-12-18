@@ -1,0 +1,25 @@
+# Local kits and field evidence
+/Tools/
+/Installers/
+/Drivers/
+/Networking/
+/Backups/
+/Reports/
+/Apps/
+/Extras/
+/Docs/
+/.staging-*/
+/NetKit/
+/_downloads/
+*.pcap
+*.pcapng
+*.etl
+*.log
+*.zip
+*.iso
+*.exe
+*.msi
+*.key
+*.ppk
+*.pem
+.env
