@@ -1,0 +1,10 @@
+async function(question){
+ const response=await fetch("/ask",{
+  method:"POST",redirect:"error",credentials:"same-origin",cache:"no-store",
+  headers:{"Content-Type":"application/json","X-Field-Session":document.querySelector('meta[name="field-session"]').content},
+  body:JSON.stringify({question})
+ });
+ const result=await response.json();
+ if(!response.ok||!result.answer)throw new Error(result.error||"The assistant could not complete the request.");
+ return result.answer;
+}

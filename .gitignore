@@ -29,3 +29,7 @@
 *.pem
 .env*
 __pycache__/
+node_modules/
+.wrangler/
+.dev.vars*
+*.secret

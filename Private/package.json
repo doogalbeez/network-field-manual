@@ -1,0 +1,11 @@
+{
+  "name": "network-manual-private",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --test worker.test.js && wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {"jose": "^6.1.0"},
+  "devDependencies": {"wrangler": "^4.50.0"}
+}

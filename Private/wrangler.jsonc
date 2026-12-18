@@ -1,0 +1,10 @@
+{
+  "name": "network-manual-private",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ratelimits": [
+    {"name":"QUESTIONS","namespace_id":"74108","simple":{"limit":6,"period":60}}
+  ]
+}

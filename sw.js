@@ -1,5 +1,5 @@
 // Root scope preserves installed shortcuts after moving the manual.
-const VERSION="nfm-2026-12-18-400";
+const VERSION="nfm-2026-12-18-410";
 const files=["./","index.html","Manual/index.html","manifest.webmanifest","apple-touch-icon.png","icon-192.png","icon-512.png","downloads/NetKit.zip"];
 const paths=new Set(files.map(file=>new URL(file,self.registration.scope).href));
 self.addEventListener("install",event=>event.waitUntil(

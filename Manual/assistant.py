@@ -25,6 +25,9 @@ def answer(question, key):
                      for c in m.get("content", []) if c.get("type")=="output_text")
 
 def handler(key, page, token):
+    client = Path(__file__).with_name("assistant-client.txt").read_text(encoding="utf-8")
+    page = (page.replace("const fieldAssist=null;", "const fieldAssist="+client.strip()+";", 1)
+                .replace("connect-src 'none'", "connect-src 'self'", 1))
     class Manual(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass

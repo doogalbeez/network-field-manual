@@ -15,9 +15,11 @@ The root page forwards existing bookmarks to the manual. For offline phone use, 
 
 Open **Triage**. Type “Why did my switch port shut off?” and choose **Troubleshoot offline**. Common symptoms have checklists, commands and related lessons. Other questions use local article search. This does not inspect devices, confirm a diagnosis or run commands.
 
-**Settings** can add a new-tab Google search or a separately billed OpenAI API request. Each requires its own button press. Only submit sanitized questions. Google searches can appear in history. The manual never includes your inventory or diagnostic files in the question. Online switches reset on reload.
+**GitHub Pages and USB** support offline troubleshooting and optional Google search. There is no API switch, key field or AI transport on the public page. A browser policy blocks page-initiated fetches. Google opens in a new tab only when enabled and clicked. Remove sensitive details before using any online feature.
 
-For API help, use a trusted PC with Python 3.10 or later. Run **Manual/Start-Assistant.cmd** on Windows or run **python3 -I Manual/assistant.py**. The local helper reads OPENAI_API_KEY from the process environment or prompts in the terminal without echo. It listens on loopback and opens a new local tab. Enable API help in that tab under Settings. Close the terminal to stop. The default API model is gpt-5-mini. Set OPENAI_MODEL in the process environment to change it. The helper requests store=false. Provider data policies still apply. Never add keys to this repository, browser storage or a USB. GitHub Pages and ordinary file tabs do not handle keys. See [OpenAI key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
+**Optional AI** is available in a separate [private Cloudflare Worker](Private/README.md) or through the local helper. On a trusted computer with Python 3.10 or newer, run Manual/Start-Assistant.cmd or python3 -I Manual/assistant.py. Supply the key in the terminal or through OPENAI_API_KEY. In the new local tab, enable Ask OpenAI under Settings. Keep assistant-client.txt beside assistant.py. Close the terminal to stop the helper. The local helper uses gpt-5-mini unless OPENAI_MODEL is set. Both assistants require separate API billing and send only your question as user content. Never place keys in this repository.
+
+The status badge shows the browser's network state. AI connected means the last private assistant request succeeded. It is not a continuous connectivity test. The settings reset on reload.
 
 ## Combine for field use
 

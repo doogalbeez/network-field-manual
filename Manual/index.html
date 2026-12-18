@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Network Field Manual</title>
 <link rel="manifest" href="../manifest.webmanifest">
@@ -113,7 +114,7 @@ a.btn{display:inline-block;text-decoration:none}
 <body>
 <header>
   <div class="bar">
-    <h1>Network Field Manual</h1>
+    <h1>Network Field Manual</h1><span id="connection" class="chip" role="status" aria-live="polite"></span>
     <div class="seg lv" role="group" aria-label="CMMC level">
       <button type="button" data-act="level" data-v="1" id="lv1">CMMC Level 1</button>
       <button type="button" data-act="level" data-v="2" id="lv2">CMMC Level 2</button>
@@ -885,7 +886,17 @@ const fieldCases=[
 ];
 const hints=["Why did this switch port shut off?","I can't find a printer on the network","Why does this connection stall?"];
 let draft="",asked="",reply="",pending=false,googleOK=false,apiOK=false;
-const helper=location.hostname==="127.0.0.1" && location.protocol==="http:" && typeof document!=="undefined" && !!document.querySelector('meta[name="field-session"]');
+// Only the authenticated Worker and local helper substitute a transport.
+const fieldAssist=null;
+const helper=typeof fieldAssist==="function";
+let connected=false;
+function connectionStatus(){
+ const el=document.getElementById("connection");
+ if(navigator.onLine===false)connected=false;
+ if(!el)return;
+ el.textContent=navigator.onLine===false?"Offline":connected&&apiOK?"AI connected":"Online";
+ el.title="Network status is browser-reported. AI connected means the last assistant request succeeded.";
+}
 function lessons(ids){
  return ids.map(id=>A.find(a=>a.id===id)).filter(Boolean).map(a=>'<button class="btn" data-act="art" data-id="'+a.id+'">'+esc(a.t)+'</button>').join(" ");
 }
@@ -897,13 +908,14 @@ function localAnswer(q){
  return '<section class="card"><span class="chip">Offline guide</span><h2>'+esc(entry?entry.title:"Narrow the symptom")+'</h2><p class="muted">'+esc(q)+'</p><ol>'+steps.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ol>'+(entry?'<pre>'+esc(entry.cmd)+'</pre>':'')+'<div class="row">'+lessons(ids)+(entry?'<button class="btn pri" data-act="field" data-id="'+entry.key+'">Field tools · '+entry.key+'</button>':'')+'</div></section>';
 }
 function askPanel(){
- return '<section class="card ask"><div class="row"><h2>What went wrong?</h2><a class="btn" href="#settings">Settings</a></div><form id="askform"><textarea id="question" autocomplete="off" spellcheck="false" rows="2" maxlength="1600" aria-label="Troubleshooting question" required placeholder="Describe a symptom or paste a sanitized error">'+esc(draft)+'</textarea><div class="row"><button class="btn pri">Troubleshoot offline</button>'+(googleOK?'<button class="btn" type="button" id="google">Search Google ↗</button>':'')+(apiOK&&helper?'<button class="btn" type="button" id="openai" '+(pending?'disabled':'')+'>Ask OpenAI ↗</button>':'')+'</div></form><p class="muted">Local matches use the manual. Online buttons send the text above. Remove names, addresses and sensitive details first.</p><div class="row">'+hints.map((q,i)=>'<button class="chip" data-act="hint" data-id="'+i+'">'+esc(q)+'</button>').join("")+'</div><div role="status" id="answer">'+answerContent()+'</div></section>';
+ return '<section class="card ask"><div class="row"><h2>What went wrong?</h2><a class="btn" href="#settings">Settings</a></div><form id="askform"><textarea id="question" autocomplete="off" spellcheck="false" rows="2" maxlength="1600" aria-label="Troubleshooting question" required placeholder="Describe a symptom or paste a sanitized error">'+esc(draft)+'</textarea><div class="row"><button class="btn pri">Troubleshoot offline</button>'+(googleOK?'<button class="btn" type="button" id="google">Search Google ↗</button>':'')+(apiOK&&helper?'<button class="btn" type="button" id="openai" '+(pending?'disabled':'')+'>Ask OpenAI ↗</button>':'')+'</div></form><p class="muted">Local matches use the manual. Online buttons send only the text above. Remove names, addresses and sensitive details first.</p><div class="row">'+hints.map((q,i)=>'<button class="chip" data-act="hint" data-id="'+i+'">'+esc(q)+'</button>').join("")+'</div><div role="status" id="answer">'+answerContent()+'</div></section>';
 }
 function answerContent(){
  return (pending?'<p>Waiting for OpenAI…</p>':reply?'<h3>OpenAI response · verify before acting</h3><p class="response">'+esc(reply)+'</p>':'')+localAnswer(asked);
 }
 function settingsView(){
- return '<section class="card"><h2>Online help</h2><p>Optional, off by default. Choices last until you reload this tab. The manual never sends your inventory or reports.</p><label><input id="enableGoogle" type="checkbox" '+(googleOK?'checked':'')+'> Offer Google search in a new tab</label><p class="muted">Google receives the current question when you click Search Google. Queries can appear in browser history.</p><label><input id="enableAPI" type="checkbox" '+(apiOK?'checked ':'')+(helper?'':'disabled')+'> Offer ChatGPT help through the OpenAI API</label><p>API use is billed separately. Only the local helper can submit a question. No commands run automatically.</p>'+(helper?'<p>Local helper connected. Close its terminal to stop it.</p>':'<p>On your computer, download the combined package. Run <code>Manual/Start-Assistant.cmd</code> with Python 3.10+ installed. Enter the key in the terminal and enable this option in the new local tab. Never paste a key here.</p>')+'<div class="row"><a class="btn pri" href="#triage">Back to questions</a><a class="btn" href="#netkit">Downloads</a></div></section>';
+ const ai=helper?'<label><input id="enableAPI" type="checkbox" '+(apiOK?'checked':'')+'> Enable Ask OpenAI for this session</label><p>API use is billed separately. Only the question is sent when you choose Ask OpenAI. Remove sensitive details first.</p>':'<p>AI requests are disabled here. Use the private manual or run Start-Assistant.cmd on a trusted PC for optional AI help.</p>';
+ return '<section class="card"><h2>Online help</h2><p>Off by default. Choices reset on reload. Your inventory stays in this tab.</p><label><input id="enableGoogle" type="checkbox" '+(googleOK?'checked':'')+'> Offer Google search in a new tab</label><p class="muted">Google receives the question only when you click Search Google. Searches can appear in browser history.</p>'+ai+'<div class="row"><a class="btn pri" href="#triage">Back to questions</a><a class="btn" href="#netkit">Downloads</a></div></section>';
 }
 function updateAnswer(){
  const box=document.getElementById("answer");if(box)box.innerHTML=answerContent();
@@ -919,11 +931,12 @@ async function submitQuestion(mode){
  if(mode!=="api"||!helper||!apiOK||pending)return;
  pending=true;updateAnswer();
  try{
-  const res=await fetch("/ask",{method:"POST",headers:{"Content-Type":"application/json","X-Field-Session":document.querySelector('meta[name="field-session"]').content},body:JSON.stringify({question})});
-  const obj=await res.json();
-  if(asked===question&&apiOK)reply=obj.answer||obj.error||"No answer returned.";
- }catch{if(asked===question&&apiOK)reply="Helper unavailable. Check the terminal. The local guide is still available."}
- finally{pending=false;updateAnswer()}
+  const result=await fieldAssist(question);
+  if(asked===question&&apiOK){reply=result;connected=true;}
+ }catch(e){
+  connected=false;
+  if(asked===question&&apiOK)reply="Assistant unavailable. Check the connection, access session or local helper. The offline guide is still available.";
+ }finally{pending=false;connectionStatus();updateAnswer()}
 }
 function articleHTML(a){const sec=(n,title,body)=>'<details '+(st.depth>=n?"open":"")+'><summary>'+title+'</summary><div>'+body+'</div></details>';
  let h='<section class="card"><div class="row"><button type="button" class="btn" data-act="back">All topics</button><span class="chip">'+CATS[a.c]+'</span></div><h2>'+esc(a.t)+'</h2>';
@@ -1005,7 +1018,7 @@ function inventoryView(){
  }).join("")+'</table></div>';
 }
 function viewNetkit(){
- const hosted=location.protocol==="https:";
+ const hosted=location.protocol==="https:"&&!helper;
  const base=hosted?"../":onlineBase;
  return '<section class="card"><h2>NetKit field desk</h2><p>Choose the manual alone, the Windows toolkit, or both. The toolkit downloads third-party utilities separately.</p><div class="row"><a class="btn pri" href="https://github.com/doogalbeez/network-field-manual/archive/refs/heads/main.zip">Manual + NetKit ZIP</a><a class="btn" download="NetKit.zip" href="'+(hosted?base+"downloads/NetKit.zip":"https://github.com/doogalbeez/network-field-manual/raw/refs/heads/main/downloads/NetKit.zip")+'">NetKit only</a><a class="btn" download="index.html" href="'+base+'Manual/index.html">Manual only</a></div><p class="muted">Extract both folders together. Run NetKit/Get-NetKit.cmd on Windows, build a profile and choose 6 to refresh. Open NetKit/index.html or press L in Field.cmd. Option 8 syncs the linked copy to USB.</p></section><section class="card"><h2>My tools</h2><p>Optionally select <code>Docs/Inventory.json</code> from your kit. The file stays in this tab.</p><input type="file" accept=".json,application/json" id="inventoryFile" aria-label="Link NetKit inventory">'+(inventory.length?'<button class="btn" data-act="unlink">Unlink this session</button>':'')+(linked&&location.protocol==="file:"?'<p><a class="btn" href="Docs/Inventory.html">Local inventory</a></p>':'')+'<p role="alert">'+esc(kitError)+'</p>'+inventoryView()+'</section><h2>Field menu</h2>'+FIELD_TASKS.map(fieldCard).join("");
 }
@@ -1026,8 +1039,11 @@ function render(keep){const v=document.getElementById("view");
  if(st.tab==="netkit"&&st.fieldKey){const card=document.getElementById("field-"+st.fieldKey);if(card)card.scrollIntoView({block:"center"});st.fieldKey=null;}}
 function go(tab){st.q="";document.getElementById("q").value="";st.tab=tab;if(location.hash!=="#"+tab)location.hash=tab;else render();}
 function init(){
+ connectionStatus();
+ window.addEventListener("online",connectionStatus);
+ window.addEventListener("offline",connectionStatus);
  setTask("mgmt");
- if(OFF){const b=document.createElement("span");b.className="chip";b.textContent="Built "+OFF+" / 4.0.0";b.id="swst";document.querySelector("h1").appendChild(document.createTextNode(" "));document.querySelector("h1").appendChild(b);}
+ if(OFF){const b=document.createElement("span");b.className="chip";b.textContent="Built "+OFF+" / 4.1.0";b.id="swst";document.querySelector("h1").appendChild(document.createTextNode(" "));document.querySelector("h1").appendChild(b);}
  const h=location.hash.slice(1);if(["triage","planner","library","diagrams","controls","tools","netkit","settings"].includes(h))st.tab=h;
  window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(["triage","planner","library","diagrams","controls","tools","netkit","settings"].includes(h)){st.tab=h;if(h==="library"&&st._keepArt){st._keepArt=false;}else if(h==="library"){st.article=null;}st.q="";document.getElementById("q").value="";render();}});
  document.addEventListener("click",e=>{
@@ -1037,7 +1053,7 @@ function init(){
  document.addEventListener("change",async e=>{
   const el=e.target;
   if(el.id==="enableGoogle")googleOK=el.checked;
-  if(el.id==="enableAPI"&&helper){apiOK=el.checked;if(!apiOK)reply="";}
+  if(el.id==="enableAPI"&&helper){apiOK=el.checked;if(!apiOK){reply="";connected=false;}connectionStatus();}
   if(el.id==="inventoryFile"&&el.files.length){
    try{
     if(el.files[0].size>1000000)throw Error();
@@ -2393,7 +2409,7 @@ boot_unifi:{r:"Check power, cabling, status indication and controller access fir
 </script>
 <script>if(typeof document!=="undefined")init();</script>
 <script>
-if(location.protocol==="https:"&&"serviceWorker" in navigator){navigator.serviceWorker.register("../sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{const b=document.getElementById("swst");if(b)b.textContent+=", saved for offline";}).catch(()=>{});}
+if(!helper&&location.protocol==="https:"&&"serviceWorker" in navigator){navigator.serviceWorker.register("../sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{const b=document.getElementById("swst");if(b)b.textContent+=", saved for offline";}).catch(()=>{});}
 </script>
 </body>
 </html>
