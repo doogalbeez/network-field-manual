@@ -42,6 +42,8 @@ npx wrangler secret put OPENAI_API_KEY
 
 The Worker checks the Access token signature, issuer, expiration, audience and email. Only same-origin JSON posts with the custom header are accepted. No CORS access is granted. The six-request-per-minute limiter is approximate and distributed by location. It is not a spending cap. Enable OpenAI project billing alerts. API requests are billed separately. The only user content submitted is the typed question. Remove sensitive details. Requests use store=false and provider data policies apply.
 
-To disable AI, revoke the OpenAI project key and remove the Worker secret. The Worker fails closed if configuration is missing. Keep the Access policy enabled until the Worker has been removed.
+To disable AI, revoke the OpenAI project key and remove the Worker secret. The Worker fails closed if configuration is missing.
+
+The model name is OPENAI_MODEL in wrangler.jsonc. OpenAI retires models, so if answers stop with "OpenAI returned 404", check [their deprecations page](https://developers.openai.com/api/docs/deprecations), change the name and deploy again. Keep the Access policy enabled until the Worker has been removed.
 
 [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) · [Token validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)

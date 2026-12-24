@@ -1,4 +1,5 @@
 # Keep local tools, inventory, linked HTML and diagnostics out of Git.
+/HomeCheck/reports/
 /NetKit/*
 !/NetKit/Field.cmd
 !/NetKit/Get-NetKit.cmd

@@ -1,13 +1,14 @@
 # Network Field Manual
 
-[Open the manual](https://doogalbeez.github.io/network-field-manual/) · [Download both folders](https://github.com/doogalbeez/network-field-manual/archive/refs/heads/main.zip) · [NetKit alone](https://github.com/doogalbeez/network-field-manual/raw/refs/heads/main/downloads/NetKit.zip)
+[Open the manual](https://doogalbeez.github.io/network-field-manual/) · [Download everything](https://github.com/doogalbeez/network-field-manual/archive/refs/heads/main.zip) · [NetKit alone](https://github.com/doogalbeez/network-field-manual/raw/refs/heads/main/downloads/NetKit.zip)
 
-## Two independent components
+## Three independent components
 
 | Component | Start here | Use |
 |---|---|---|
 | [Manual](Manual/) | Open Manual/index.html in any modern browser | Learn, ask a question, follow guided triage or use the calculator. No installation required. |
 | [NetKit](NetKit/) | Run NetKit/Get-NetKit.cmd on Windows | Build and maintain portable network tools, import a local download or sync to a USB data partition. |
+| [HomeCheck](HomeCheck/) | Run python3 HomeCheck/homecheck.py | Find common gotchas on a home network. Read-only, Linux or Windows. |
 
 The root page forwards existing bookmarks to the manual. For offline phone use, install the site from Safari, open it once online and check for the offline indicator. Test in airplane mode. The GitHub archive needs internet. Windows utilities download separately.
 
@@ -17,9 +18,23 @@ Open **Triage**. Type “Why did my switch port shut off?” and choose **Troubl
 
 **GitHub Pages and USB** support offline troubleshooting and optional Google search. There is no API switch, key field or AI transport on the public page. A browser policy blocks page-initiated fetches. Google opens in a new tab only when enabled and clicked. Remove sensitive details before using any online feature.
 
-**Optional AI** is available in a separate [private Cloudflare Worker](Private/README.md) or through the local helper. On a trusted computer with Python 3.10 or newer, run Manual/Start-Assistant.cmd or python3 -I Manual/assistant.py. Supply the key in the terminal or through OPENAI_API_KEY. In the new local tab, enable Ask OpenAI under Settings. Keep assistant-client.txt beside assistant.py. Close the terminal to stop the helper. The local helper uses gpt-5-mini unless OPENAI_MODEL is set. Both assistants require separate API billing and send only your question as user content. Never place keys in this repository.
+**Optional AI** is available in a separate [private Cloudflare Worker](Private/README.md) or through the local helper. On a trusted computer with Python 3.10 or newer, run Manual/Start-Assistant.cmd or python3 -I Manual/assistant.py. Supply the key in the terminal or through OPENAI_API_KEY. In the new local tab, enable Ask OpenAI under Settings. Keep assistant-client.txt beside assistant.py. Close the terminal to stop the helper. The local helper uses gpt-6.1-terra unless OPENAI_MODEL is set. OpenAI retires models, so if answers stop, check [their deprecations page](https://developers.openai.com/api/docs/deprecations) and set a current name. Both assistants require separate API billing and send only your question as user content. Never place keys in this repository.
 
-The status badge shows the browser's network state. AI connected means the last private assistant request succeeded. It is not a continuous connectivity test. The settings reset on reload.
+The status badge shows the browser's network state. AI connected means the last private assistant request succeeded. It is not a continuous connectivity test. These choices reset on reload. Planner values, ticked steps and the home checklist stay in this browser until you press Reset plan or clear its data.
+
+## Check a home network
+
+HomeCheck looks for double NAT, a second DHCP server, devices dodging your DNS, UPnP holes, risky services, duplicate addresses, half-working IPv6, stuck large packets, weak Wi-Fi settings and more. It changes nothing, tries no passwords and only scans private addresses up to a /22.
+
+~~~sh
+python3 HomeCheck/homecheck.py                # about a minute
+sudo python3 HomeCheck/homecheck.py           # adds second-DHCP-server and duplicate-address checks (Linux)
+python3 HomeCheck/homecheck.py --guest        # from guest or IoT Wi-Fi: what can it reach on the main network?
+python3 HomeCheck/homecheck.py --bufferbloat  # lag while the line is busy, up to 130 MB of data
+python3 HomeCheck/homecheck.py --list         # every check
+~~~
+
+Python 3.9 or newer, no packages. Use --only and --skip to pick checks. Reports save to HomeCheck/reports, which Git ignores because they list your devices and public address. Open one in the manual's **Home** tab, which also has a checklist for settings a script cannot see. Only scan networks you run. The Windows path has not been tested on a real PC yet. Tests: python3 -m unittest from the HomeCheck folder.
 
 ## Combine for field use
 

@@ -1,6 +1,6 @@
 const headers={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",
   "X-Frame-Options":"DENY","X-Content-Type-Options":"nosniff"};
-const error=(status)=>Response.json({error:"Request unavailable"},{status,headers});
+const error=(status,text="Request unavailable")=>Response.json({error:text},{status,headers});
 
 export async function handle(req,env,{identity,manual,client,send}){
   const url=new URL(req.url);
@@ -38,12 +38,13 @@ export async function handle(req,env,{identity,manual,client,send}){
       method:"POST",redirect:"error",signal:AbortSignal.timeout(60000),
       headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
       body:JSON.stringify({
-        model:"gpt-5-mini",store:false,max_output_tokens:2200,
+        // Reasoning counts toward max_output_tokens, so leave room for the answer.
+        model:env.OPENAI_MODEL||"gpt-6.1-terra",reasoning:{effort:"low"},store:false,max_output_tokens:4000,
         instructions:"Help an authorized network administrator investigate a symptom. Give concise, read-only checks, what the results mean and one clarifying question. Avoid secrets or destructive changes. You have no direct device access.",
         input:question.trim()
       })
     });
-    if(!res.ok)return error(res.status===429?429:502);
+    if(!res.ok)return error(res.status===429?429:502,"OpenAI returned "+res.status+". Check the model name, API key and billing.");
     const result=await res.json();
     const answer=result.output.filter(m=>m.type==="message").flatMap(m=>m.content)
       .filter(c=>c.type==="output_text").map(c=>c.text).join("\n");

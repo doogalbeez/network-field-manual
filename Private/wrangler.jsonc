@@ -4,6 +4,8 @@
   "compatibility_date": "2026-01-01",
   "workers_dev": true,
   "preview_urls": false,
+  // OpenAI retires models. When that happens, change the name here and deploy again.
+  "vars": {"OPENAI_MODEL": "gpt-6.1-terra"},
   "ratelimits": [
     {"name":"QUESTIONS","namespace_id":"74108","simple":{"limit":6,"period":60}}
   ]

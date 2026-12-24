@@ -11,12 +11,13 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 def answer(question, key):
-    payload = dict(model=os.getenv("OPENAI_MODEL", "gpt-5-mini"), store=False,
+    payload = dict(model=os.getenv("OPENAI_MODEL", "gpt-6.1-terra"), store=False,
+                   reasoning={"effort": "low"},
                    instructions=("Help a network administrator diagnose a symptom on authorized equipment. "
                                  "Give concise plain text, likely causes, read-only checks, what results "
                                  "mean, and one clarifying question. Avoid destructive actions, secrets "
                                  "and unsupported vendor assumptions. You have no live device access."),
-                   input=question, max_output_tokens=2200)
+                   input=question, max_output_tokens=4000)  # reasoning counts toward this
     req = Request("https://api.openai.com/v1/responses", data=json.dumps(payload).encode(),
                   headers={"Authorization": "Bearer "+key, "Content-Type": "application/json"})
     with urlopen(req, timeout=70) as response:

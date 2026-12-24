@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# NetKit 4.0.0 | Run Get-NetKit.cmd for the menu, or see README.txt.
+# NetKit 4.0.1 | Run Get-NetKit.cmd for the menu, or see README.txt.
 [CmdletBinding()]
 param(
   [string]$Root,
@@ -30,8 +30,10 @@ trap {
 $baseItem=Get-Item -LiteralPath $Root -Force
 if (!$baseItem.PSIsContainer -or $baseItem.PSProvider.Name -ne 'FileSystem') { throw 'Choose an existing filesystem folder.' }
 $Root=$baseItem.FullName
+# powershell.exe -File passes A,B as one string, so split it here.
+$Only=@($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Verify -and $Force) { throw 'Use -Verify or -Force separately.' }
-$UA='NetKit/4.0.0 (Windows; portable diagnostics)'
+$UA='NetKit/4.0.1 (Windows; portable diagnostics)'
 $curlPath=if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\curl.exe' }
 $catalog=New-Object 'System.Collections.Generic.List[object]'
 $Manual=New-Object 'System.Collections.Generic.List[string]'
@@ -588,7 +590,7 @@ article{background:white;padding:18px;border-radius:8px;border-top:4px solid #bc
 article.ok{border-color:#008877}strong{float:right;color:#536876;font-size:13px}.ok strong{color:#007064}
 h2{margin:0;font-size:19px}small{display:block;color:#425f72}a{color:#006969}
 @media print{article{break-inside:avoid}input{display:none}section{display:block}}
-</style><header><b>NETKIT &nbsp; / &nbsp; 4.0.0</b><h1>Field inventory</h1>
+</style><header><b>NETKIT &nbsp; / &nbsp; 4.0.1</b><h1>Field inventory</h1>
 $count of $($rows.Count) catalog entries intact &nbsp; | &nbsp; $stamp local time</header>
 <main><p><a href="../index.html#netkit">Field desk</a> &nbsp; / &nbsp; <a href="../index.html#triage">Guided triage</a> &nbsp; / &nbsp; <a href="../index.html#library">Learning library</a></p>Intact means recorded files match their local SHA256 baseline. Profiles intentionally omit tools.
 A dash means no version or build date is available. Versions are inferred. Refresh with -Inventory.
@@ -771,7 +773,7 @@ function Export-NetDrivers {
 function Show-Manager {
   $pick='Essential'
   :manager while ($true) {
-    Write-Host "NETKIT 4.0.0   |   $Root   |   $pick" -ForegroundColor Cyan
+    Write-Host "NETKIT 4.0.1   |   $Root   |   $pick" -ForegroundColor Cyan
     Write-Host '1  Choose profile     2  Download missing / repair     3  Check sources'
     Write-Host '4  Update changed     5  Verify profile                6  Export inventory'
     Write-Host '7  Clean backups      8  Sync all installed to USB     9  List profile'
@@ -895,13 +897,14 @@ $results=foreach ($item in $selection) {
       $detail='Use -Only and -Force to switch to the online package.'
     }
     elseif ($Check -or $Update) {
-      $stage=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+      # Stay inside NetKit. %TEMP% can be an 8.3 short path that Remove-Item cannot delete.
+      $stage=Join-Path $Root ".staging-$([guid]::NewGuid().ToString('N'))"
       New-Folder $stage
       try {
         $urls=@(& $item.Resolve)
         if (!$urls.Count) { throw 'No source found' }
         $status=Get-RemoteState $target $urls $expected
-      } finally { Remove-Item -LiteralPath $stage -Recurse -Force }
+      } finally { [IO.Directory]::Delete($stage,$true) }
     }
     if (!$Check -and ($Force -or $problem -or ($Update -and $status -like 'Changed*'))) {
       Update-Package $item $target $urls $expected

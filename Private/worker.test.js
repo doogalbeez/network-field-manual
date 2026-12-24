@@ -35,3 +35,11 @@ test("limit questions and send no files or inventory",async()=>{
  }});
  assert.equal((await r.json()).answer,"ok");
 });
+test("model comes from settings, and a refusal says why",async()=>{
+ let sent;
+ const refuse=async(url,req)=>{sent=JSON.parse(req.body);return new Response("{}",{status:404})};
+ const r=await handle(post(),{...env,OPENAI_MODEL:"example-model"},{...opts,send:refuse});
+ assert.equal(sent.model,"example-model");
+ assert.equal(r.status,502);
+ assert.match((await r.json()).error,/OpenAI returned 404/);
+});
