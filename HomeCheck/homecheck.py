@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""HomeCheck: find common gotchas on a home network.
+"""HomeCheck for Linux: find common gotchas on a home network.
 
 Read-only. It changes no settings, tries no passwords and only scans private addresses.
-Linux or Windows, Python 3.9 or newer, nothing to install.
+Python 3.9 or newer, nothing to install. On Windows, use HomeCheck.cmd in the Windows folder.
 
   python3 homecheck.py                   normal run, about a minute
-  sudo python3 homecheck.py              adds the second-DHCP-server and duplicate-address checks (Linux)
+  sudo python3 homecheck.py              adds the second-DHCP-server and duplicate-address checks
   python3 homecheck.py --list            show every check
   python3 homecheck.py --only dns,upnp   run just these
   python3 homecheck.py --guest           run while joined to guest or IoT Wi-Fi: can it reach your main network?
@@ -42,7 +42,6 @@ from urllib.parse import urlsplit
 # ---------- Settings ----------
 VERSION = "1.0.0"
 LINUX = platform.system() == "Linux"
-WINDOWS = platform.system() == "Windows"
 ROOT = LINUX and os.geteuid() == 0
 REPORTS = Path(__file__).resolve().parent / "reports"
 
@@ -56,6 +55,7 @@ REBIND_NAMES = ["10-11-12-13.sslip.io", "10-11-12-13.nip.io"]  # public names th
 NTP_SERVERS = ["time.cloudflare.com", "pool.ntp.org"]
 SPEED_DOWN = "https://speed.cloudflare.com/__down?bytes={}"
 SPEED_UP = "https://speed.cloudflare.com/__up"
+BUSY_SECONDS = 8                                             # how long to load the line in each direction
 
 # LAN scan limits
 MAX_HOSTS = 1024
@@ -97,7 +97,7 @@ class Net:
     mac: str = ""
     dns: list = field(default_factory=list)
     wireless: bool = False
-    vpn: bool = False
+    vpn: str = ""                   # name of the VPN adapter, if one carries the internet traffic
     speed: int | None = None        # Mb/s
     duplex: str = ""
     defaults: list = field(default_factory=list)
@@ -142,48 +142,31 @@ def linux_dns():
     return []
 
 
-def facts_linux():
+def facts():
+    """The connection in use, or None. On a VPN, the real adapter underneath, so the local checks still mean something."""
     route = run_json(["ip", "-j", "route", "get", PING_TARGET])
     if not route or "dev" not in route[0]:
         return None
-    dev, source = route[0]["dev"], route[0].get("prefsrc", "")
-    link = (run_json(["ip", "-j", "addr", "show", "dev", dev]) or [{}])[0]
+    way, defaults, vpn = route[0], run_json(["ip", "-j", "route", "show", "default"]), ""
+    links = {link.get("ifname"): link for link in run_json(["ip", "-j", "addr", "show"])}
+    tunnel = lambda dev: (Path("/sys/class/net") / dev / "tun_flags").exists() or links.get(dev, {}).get("link_type") == "none"
+    if tunnel(way["dev"]):
+        vpn = way["dev"]
+        way = next((r for r in defaults if r.get("gateway") and not tunnel(r["dev"])), way)
+    dev, link = way["dev"], links.get(way["dev"], {})
     addresses = link.get("addr_info", [])
+    source = way.get("prefsrc") or next((a["local"] for a in addresses if a.get("family") == "inet"), "")
     prefix = next((a["prefixlen"] for a in addresses if a.get("local") == source), 32)
     sys_dir = Path("/sys/class/net") / dev
     speed = read_text(sys_dir / "speed")
-    defaults = [f"{r.get('dev')} via {r.get('gateway', 'direct')}" for r in run_json(["ip", "-j", "route", "show", "default"])]
     routers = {r.get("gateway") for r in run_json(["ip", "-6", "-j", "route", "show", "default"]) if r.get("gateway")}
     return Net(
-        iface=dev, ip=source, prefix=prefix, gateway=route[0].get("gateway", ""), mac=link.get("address", ""),
-        dns=linux_dns(), wireless=(sys_dir / "wireless").exists() or (sys_dir / "phy80211").exists(),
-        vpn=(sys_dir / "tun_flags").exists() or link.get("link_type") == "none",
-        speed=int(speed) if speed.isdigit() else None, duplex=read_text(sys_dir / "duplex"), defaults=defaults,
+        iface=dev, ip=source, prefix=prefix, gateway=way.get("gateway", ""), mac=link.get("address", ""),
+        dns=linux_dns(), wireless=(sys_dir / "wireless").exists() or (sys_dir / "phy80211").exists(), vpn=vpn,
+        speed=int(speed) if speed.isdigit() else None, duplex=read_text(sys_dir / "duplex"),
+        defaults=[f"{r.get('dev')} via {r.get('gateway', 'direct')}" for r in defaults],
         v6=[a["local"] for a in addresses if a.get("family") == "inet6" and a.get("scope") == "global"],
         v6_routers=sorted(routers))
-
-
-WINDOWS_FACTS = r"""
-$ErrorActionPreference='SilentlyContinue'
-$r=@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object {$_.RouteMetric+$_.InterfaceMetric})
-if(!$r.Count){exit}
-$i=$r[0].InterfaceIndex; $a=Get-NetAdapter -InterfaceIndex $i -IncludeHidden
-$p=@(Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv4)[0]
-[pscustomobject]@{
- iface=[string]$a.Name; mac=([string]$a.MacAddress).Replace('-',':').ToLower(); ip=$p.IPAddress; prefix=$p.PrefixLength; gateway=$r[0].NextHop
- speed=[int]($a.ReceiveLinkSpeed/1e6); duplex=$(if($a.FullDuplex){'full'}else{''})
- wireless=([string]$a.PhysicalMediaType -match '802\.11'); vpn=([string]$a.InterfaceDescription -match 'WireGuard|Wintun|TAP-|VPN|Tailscale')
- dns=@(Get-DnsClientServerAddress -InterfaceIndex $i | ForEach-Object {$_.ServerAddresses})
- defaults=@($r | ForEach-Object {"$($_.InterfaceAlias) via $($_.NextHop)"})
- v6=@(Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv6 | Where-Object {$_.IPAddress -notlike 'fe80*'} | ForEach-Object {$_.IPAddress})
- v6_routers=@(Get-NetRoute -DestinationPrefix '::/0' -InterfaceIndex $i | ForEach-Object {$_.NextHop})
-} | ConvertTo-Json -Compress
-"""
-
-
-def facts_windows():
-    data = run_json(["powershell", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_FACTS])
-    return Net(**data) if data and data.get("ip") else None
 
 
 # ---------- Probes ----------
@@ -209,14 +192,9 @@ def talk(host, port, hello=b"", size=1024, timeout=1.5):
 
 def ping(host, count=1, size=None, dont_fragment=False, wait=1):
     """Return (reply times in ms, raw output) using the system ping."""
-    if WINDOWS:
-        args = ["ping", "-n", str(count), "-w", str(wait * 1000)]
-        args += ["-l", str(size)] if size else []
-        args += ["-f"] if dont_fragment else []
-    else:
-        args = ["ping", "-n", "-c", str(count), "-i", "0.2", "-W", str(wait)]
-        args += ["-s", str(size)] if size else []
-        args += ["-M", "do"] if dont_fragment else []
+    args = ["ping", "-n", "-c", str(count), "-i", "0.2", "-W", str(wait)]
+    args += ["-s", str(size)] if size else []
+    args += ["-M", "do"] if dont_fragment else []
     out = run_cmd(args + [host], timeout=count * (wait + 1) + 5)
     times = []
     for line in out.splitlines():
@@ -279,10 +257,6 @@ def dns_parse(data):
 
 def first_hops(target, count=4):
     """Addresses of the first few routers on the way out. '' marks a hop that did not answer."""
-    if WINDOWS:
-        out = run_cmd(["tracert", "-d", "-h", str(count), "-w", "800", target], timeout=40)
-        rows = re.findall(r"^\s*(\d+)\s+(.*)$", out, re.M)
-        return [(re.findall(r"(\d+\.\d+\.\d+\.\d+)", row) or [""])[-1] for _, row in rows][:count]
     hops = []
     for ttl in range(1, count + 1):                     # no root needed: read the ICMP error off the socket
         hop = ""
@@ -309,9 +283,14 @@ def first_hops(target, count=4):
     return hops
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
 def fetch(url, data=None, headers=None, timeout=6, limit=200_000, direct=False):
-    """Small HTTP helper. direct=True ignores proxy settings, for devices on the LAN."""
-    handlers = [urllib.request.ProxyHandler({})] if direct else []
+    """Small HTTP helper. direct=True is for devices on the LAN: no proxy and no redirects."""
+    handlers = [urllib.request.ProxyHandler({}), NoRedirect] if direct else []
     request = urllib.request.Request(url, data=data, headers={"User-Agent": "HomeCheck/" + VERSION, **(headers or {})})
     try:
         with urllib.request.build_opener(*handlers).open(request, timeout=timeout) as reply:
@@ -480,7 +459,12 @@ def upnp_read(location):
         mappings.append({"outside": clean(text(entry, "NewExternalPort")), "protocol": clean(text(entry, "NewProtocol")),
                          "to": clean(f"{text(entry, 'NewInternalClient')}:{text(entry, 'NewInternalPort')}"),
                          "name": clean(text(entry, "NewPortMappingDescription"))})
-    return {"wan": text(outside, "NewExternalIPAddress") if outside is not None else "", "mappings": mappings}
+    return {"wan": known_address(text(outside, "NewExternalIPAddress") if outside is not None else ""), "mappings": mappings}
+
+
+def known_address(text):
+    """Routers answer 0.0.0.0 or nothing when they do not know their outside address."""
+    return text if re.fullmatch(r"\d+(\.\d+){3}", text) and text != "0.0.0.0" else ""
 
 
 def natpmp_wan(gateway):
@@ -491,7 +475,7 @@ def natpmp_wan(gateway):
             s.connect((gateway, 5351))
             s.send(b"\0\0")
             data = s.recv(16)
-            return socket.inet_ntoa(data[8:12]) if len(data) >= 12 and data[1] == 128 and data[2:4] == b"\0\0" else ""
+            return known_address(socket.inet_ntoa(data[8:12])) if len(data) >= 12 and data[1] == 128 and data[2:4] == b"\0\0" else ""
     except OSError:
         return ""
 
@@ -557,7 +541,8 @@ class Run:
         self.args, self.net = args, net
         self.findings, self.devices, self.mappings = [], [], []
         self.check, self.public, self.wan = "", "", ""
-        self.online = None
+        self.online = self.upnp = None
+        self.upnp_unread = []                                # routers that announce UPnP but cannot be read
 
     def add(self, status, title, detail="", fix=""):
         self.findings.append({"check": self.check, "status": status, "title": title, "detail": detail, "fix": fix})
@@ -570,10 +555,11 @@ class Run:
 
     def upnp_routers(self):
         """Discovery runs once and is shared by the NAT and UPnP checks."""
-        if not hasattr(self, "_upnp"):
-            self._upnp = {ip: upnp_read(url) for ip, url in upnp_find(self.net.gateway).items()}
-            self._upnp = {ip: data for ip, data in self._upnp.items() if data}
-        return self._upnp
+        if self.upnp is None:
+            found = {ip: upnp_read(url) for ip, url in upnp_find(self.net.gateway).items()}
+            self.upnp = {ip: data for ip, data in found.items() if data}
+            self.upnp_unread = sorted(ip for ip, data in found.items() if not data)
+        return self.upnp
 
 
 CHECKS = {}
@@ -592,9 +578,9 @@ def check(name, about, internet=False, root=False, optional=False):
 def check_link(run):
     net = run.net
     if net.vpn:
-        run.add("check", "This computer is on a VPN", f"Traffic leaves through {net.iface}, so most results describe the VPN and not your home network.",
+        run.add("check", "This computer is on a VPN", f"Internet traffic leaves through {net.vpn}, so those results describe the VPN and not your home network.",
                 "Turn the VPN off and run this again.")
-    if len(net.defaults) > 1:
+    if len(net.defaults) > 1 and not net.vpn:
         run.add("info", "This computer has more than one way out", ", ".join(net.defaults), "Fine if you meant it. Unplug one if you see odd results.")
     if net.wireless:
         run.add("info", "Testing over Wi-Fi", "A wired computer gives cleaner numbers. Slowness here may only be the Wi-Fi.")
@@ -616,7 +602,7 @@ def check_link(run):
 
 @check("latency", "Lost or slow pings to the router and the internet")
 def check_latency(run):
-    count = 10 if WINDOWS else 30
+    count = 30
     targets = [("your router", run.net.gateway)] + ([("the internet", PING_TARGET)] if run.is_online() else [])
     with futures.ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda t: ping(t[1], count)[0], targets))
@@ -829,6 +815,11 @@ def check_bufferbloat(run):
         except (OSError, ValueError):
             pass
 
+    def watch(streams, done):                                # arguments, so a slow download cannot stop the upload test
+        for stream in streams:
+            stream.join()
+        done.set()
+
     idle = sample(2)
     if not idle:
         return run.add("skipped", "Could not measure idle lag")
@@ -839,9 +830,8 @@ def check_bufferbloat(run):
         start = time.monotonic()
         for stream in streams:
             stream.start()
-        watcher = threading.Thread(target=lambda: ([s.join() for s in streams], done.set()), daemon=True)
-        watcher.start()
-        busy = sample(8, done)
+        threading.Thread(target=watch, args=(streams, done), daemon=True).start()
+        busy = sample(BUSY_SECONDS, done)
         elapsed = time.monotonic() - start
         done.set()
         if sum(moved) < 1_000_000:
@@ -882,6 +872,11 @@ def check_dhcp(run):
 @check("upnp", "Ports opened to the internet by devices")
 def check_upnp(run):
     routers = run.upnp_routers()
+    if run.upnp_unread:
+        run.add("check", "UPnP is on, but its open ports could not be read", f"{', '.join(run.upnp_unread)} announced itself and then gave no usable details.",
+                "Look for UPnP and open ports in the router's settings.")
+        if not routers:
+            return
     if not routers:
         return run.add("ok", "UPnP is off or not answering", "Devices cannot open ports by themselves.")
     if len(routers) > 1:
@@ -929,10 +924,9 @@ def find_devices(run, network):
                 if index % 64 == 63:
                     time.sleep(0.1)
         time.sleep(2)
-        table = read_text("/proc/net/arp") if LINUX else run_cmd(["arp", "-a"]).replace("-", ":")
-        pairs = re.findall(r"(\d+\.\d+\.\d+\.\d+)\s+(?:0x\d+\s+0x([0-9a-f]+)\s+)?((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", table.lower())
+        pairs = re.findall(r"(\d+\.\d+\.\d+\.\d+)\s+0x\d+\s+0x([0-9a-f]+)\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", read_text("/proc/net/arp").lower())
         wanted = set(addresses)
-        return {ip: {mac} for ip, flags, mac in pairs if ip in wanted and (not flags or int(flags, 16) & 2) and mac not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff")}
+        return {ip: {mac} for ip, flags, mac in pairs if ip in wanted and int(flags, 16) & 2 and mac not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff")}
     with futures.ThreadPoolExecutor(WORKERS) as pool:            # another subnet: look for common ports
         tries = [(a, p) for a in addresses for p in (443, 80, 22, 445)]
         return {a: set() for (a, _), hit in zip(tries, pool.map(lambda t: tcp_open(*t), tries)) if hit}
@@ -950,7 +944,7 @@ def check_lan(run):
     found = {}
     for network in networks:
         found.update(find_devices(run, network))
-    # Duplicate addresses only show up with real ARP replies (sudo on Linux)
+    # Duplicate addresses only show up with real ARP replies (sudo)
     for address, macs in sorted(found.items()):
         if address == net.ip:
             run.add("problem", "Another device is using this computer's address", f"{address} is also {', '.join(sorted(macs))}.", "Give one of them a different address or a DHCP reservation.")
@@ -982,18 +976,18 @@ def check_lan(run):
     if nothing_risky:
         run.add("ok", "No risky services found")
     if not (ROOT and net.mac):
-        run.add("skipped", "Duplicate addresses not checked", "Needs sudo on Linux.")
+        run.add("skipped", "Duplicate addresses not checked", "Run again with sudo to include it.")
     unnamed = sum(1 for d in run.devices if not d["name"])
     run.add("info", f"{len(run.devices)} devices on your network", f"{unnamed} have no name in DNS." if unnamed else "", "Look down the list. Rename or remove anything you do not recognize.")
 
 
-@check("wifi", "Wi-Fi security, signal and channel (Linux with NetworkManager)")
+@check("wifi", "Wi-Fi security, signal and channel (needs NetworkManager)")
 def check_wifi(run):
-    out = run_cmd(["nmcli", "-t", "-f", "ACTIVE,SSID,CHAN,FREQ,SIGNAL,SECURITY,WPA-FLAGS,RSN-FLAGS", "dev", "wifi", "list"]) if LINUX else ""
+    out = run_cmd(["nmcli", "-t", "-f", "ACTIVE,SSID,CHAN,FREQ,SIGNAL,SECURITY,WPA-FLAGS,RSN-FLAGS", "dev", "wifi", "list"])
     rows = [[clean(part.replace("\\:", ":")) for part in re.split(r"(?<!\\):", line)] for line in out.splitlines()]
     rows = [dict(zip(("active", "ssid", "channel", "freq", "signal", "security", "wpa", "rsn"), r)) for r in rows if len(r) == 8]
     if not rows:
-        return run.add("skipped", "Wi-Fi not checked", "No Wi-Fi radio here, or not Linux with NetworkManager.")
+        return run.add("skipped", "Wi-Fi not checked", "No Wi-Fi radio here, or no NetworkManager.")
     mine = set(run.args.ssid) | {r["ssid"] for r in rows if r["active"] == "yes" and r["ssid"]}
     if not mine:
         return run.add("skipped", "Not on Wi-Fi", "Add --ssid YourNetwork to check it from here.")
@@ -1164,9 +1158,12 @@ def main(argv=None):
             notes = [n for n, on in (("needs sudo", item["root"]), ("needs internet", item["internet"]), (f"add --{name}", item["optional"])) if on]
             print(f"{name:12} {item['about']}{'  (' + ', '.join(notes) + ')' if notes else ''}")
         return 0
-    net = facts_linux() if LINUX else facts_windows() if WINDOWS else None
+    if not LINUX:
+        print("This version is for Linux. On Windows, run HomeCheck.cmd in the Windows folder.", file=sys.stderr)
+        return 2
+    net = facts()
     if not net or not net.gateway:
-        print("No usable network connection found. Linux needs the ip command. macOS is not supported.", file=sys.stderr)
+        print("No network connection with a router was found. This also needs the ip command (iproute2).", file=sys.stderr)
         return 2
     run, quiet = Run(args, net), args.json
     if not quiet:
@@ -1183,7 +1180,7 @@ def main(argv=None):
             if not quiet and sys.stdout.isatty():
                 print(f"\r\033[Kchecking {name}...", end="", flush=True)
             if item["root"] and not ROOT:
-                run.add("skipped", f"{item['about']}: not checked", "Needs sudo on Linux. On Windows use dhcptest from NetKit." if WINDOWS else "Run again with sudo to include it.")
+                run.add("skipped", f"{item['about']}: not checked", "Run again with sudo to include it.")
             elif item["internet"] and not run.is_online():
                 run.add("skipped", f"{item['about']}: not checked", "No internet from this computer.")
             else:
@@ -1197,13 +1194,20 @@ def main(argv=None):
         compare(run, load_last(guest=False))
         if not quiet and sys.stdout.isatty():
             print("\r\033[K", end="")
-    path = None if args.no_save or args.only else save(run, args.guest)
+    path = failed = None
+    if not (args.no_save or args.only):
+        try:
+            path = save(run, args.guest)
+        except OSError as error:
+            failed = error
     if quiet:
         print(json.dumps({"network": asdict(net), "findings": run.findings, "devices": run.devices, "mappings": run.mappings}, indent=1))
         return int(any(f["status"] == "problem" for f in run.findings))
     count = show(run, sys.stdout.isatty() and "NO_COLOR" not in os.environ)
     if path:
         print(f"Saved {path}\nOpen it in the manual under Home. It lists your devices, so keep it private.")
+    elif failed:
+        print(f"Could not save the report: {failed}")
     return int(count["problem"] > 0)
 
 

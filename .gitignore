@@ -1,5 +1,6 @@
 # Keep local tools, inventory, linked HTML and diagnostics out of Git.
 /HomeCheck/reports/
+/HomeCheck/Windows/reports/
 /NetKit/*
 !/NetKit/Field.cmd
 !/NetKit/Get-NetKit.cmd
@@ -22,6 +23,7 @@
 *.log
 *.zip
 !/downloads/NetKit.zip
+!/downloads/HomeCheck-Windows.zip
 *.iso
 *.exe
 *.msi

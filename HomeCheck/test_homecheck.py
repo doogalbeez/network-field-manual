@@ -1,5 +1,6 @@
 """Offline tests for homecheck.py. Run: python3 -m unittest (from this folder)."""
-import json
+import contextlib
+import io
 import struct
 import unittest
 from unittest import mock
@@ -22,7 +23,7 @@ def titles(run, status=None):
 class Link(unittest.TestCase):
     def test_slow_cable_half_duplex_vpn(self):
         for facts, want in (({"speed": 100}, "The wired link is only 100 Mb/s"), ({"duplex": "half", "speed": 100}, "The wired link is half duplex"),
-                            ({"vpn": True}, "This computer is on a VPN"), ({}, "Wired link is 1000 Mb/s")):
+                            ({"vpn": "wg0"}, "This computer is on a VPN"), ({}, "Wired link is 1000 Mb/s")):
             run = make_run(**facts)
             with mock.patch.object(hc, "read_text", return_value="0"):
                 hc.check_link(run)
@@ -32,7 +33,7 @@ class Link(unittest.TestCase):
 class Nat(unittest.TestCase):
     def outcome(self, hops, wan="", public="23.45.67.50"):
         run = make_run()
-        run._upnp = {}
+        run.upnp = {}
         with mock.patch.multiple(hc, public_ip=lambda: public, natpmp_wan=lambda g: wan, first_hops=lambda t: hops):
             hc.check_nat(run)
         return run.findings[0]["status"], run.findings[0]["title"]
@@ -44,6 +45,46 @@ class Nat(unittest.TestCase):
         # A private hop at the ISP is fine when the router itself holds the public address
         self.assertEqual(self.outcome(["192.168.1.1", "10.20.0.1"], "23.45.67.50"), ("ok", "No double NAT"))
         self.assertEqual(self.outcome(["192.168.1.1", "", "8.0.0.1"])[0], "ok")
+
+
+class Vpn(unittest.TestCase):
+    LINKS = [{"ifname": "wlan0", "link_type": "ether", "address": "aa:bb:cc:00:00:01", "addr_info": [{"family": "inet", "local": "192.168.1.20", "prefixlen": 24, "scope": "global"}]},
+             {"ifname": "wg0", "link_type": "none", "addr_info": [{"family": "inet", "local": "10.8.0.2", "prefixlen": 32, "scope": "global"}]}]
+    DEFAULTS = [{"dev": "wg0"}, {"dev": "wlan0", "gateway": "192.168.1.1", "prefsrc": "192.168.1.20"}]
+
+    def facts(self, way):
+        answers = {"get": [way], "show": self.LINKS, "default": self.DEFAULTS}
+        with mock.patch.multiple(hc, run_json=lambda args: [] if "-6" in args else answers["get" if "get" in args else "default" if "default" in args else "show"],
+                                 read_text=lambda path: "", linux_dns=lambda: ["192.168.1.1"]):
+            return hc.facts()
+
+    def test_uses_the_real_adapter_underneath(self):
+        net = self.facts({"dev": "wg0", "prefsrc": "10.8.0.2"})
+        self.assertEqual((net.iface, net.ip, net.gateway, net.vpn, str(net.lan)), ("wlan0", "192.168.1.20", "192.168.1.1", "wg0", "192.168.1.0/24"))
+        net = self.facts({"dev": "wlan0", "gateway": "192.168.1.1", "prefsrc": "192.168.1.20"})
+        self.assertEqual((net.iface, net.vpn), ("wlan0", ""))
+
+
+class Upnp(unittest.TestCase):
+    def test_unknown_outside_address(self):
+        self.assertEqual([hc.known_address(a) for a in ("23.45.67.50", "0.0.0.0", "", "x")], ["23.45.67.50", "", "", ""])
+
+    def test_router_that_cannot_be_read_is_not_off(self):
+        run = make_run()
+        with mock.patch.multiple(hc, upnp_find=lambda g: {"192.168.1.1": "http://192.168.1.1/x"}, upnp_read=lambda u: None):
+            hc.check_upnp(run)
+        self.assertEqual(titles(run), ["UPnP is on, but its open ports could not be read"])
+
+
+class Saving(unittest.TestCase):
+    def test_results_survive_a_folder_that_cannot_be_written(self):
+        net = make_run().net
+        with mock.patch.multiple(hc, facts=lambda: net, save=mock.Mock(side_effect=PermissionError("read-only")), load_last=lambda guest: None,
+                                 CHECKS={"clock": {"run": lambda run: run.add("ok", "fine"), "about": "", "internet": False, "root": False, "optional": False}}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(hc.main([]), 0)
+        self.assertIn("Could not save the report: read-only", out.getvalue())
+        self.assertIn("1 fine", out.getvalue())
 
 
 class Ipv6(unittest.TestCase):
@@ -66,7 +107,7 @@ class Wifi(unittest.TestCase):
 
     def scan(self, *argv):
         run = make_run(argv, wireless=True)
-        with mock.patch.multiple(hc, run_cmd=lambda *a, **k: self.SCAN, LINUX=True):
+        with mock.patch.object(hc, "run_cmd", lambda *a, **k: self.SCAN):
             hc.check_wifi(run)
         return run
 
@@ -90,21 +131,6 @@ class Parsing(unittest.TestCase):
         ptr = b"\xc0\x0c" + struct.pack(">HHIH", 12, 1, 60, 6) + b"\x03nas\xc0\x14"
         reply = b"\0\1\x81\x80" + struct.pack(">HHHH", 1, 3, 0, 0) + question + cname + a + ptr
         self.assertEqual(hc.dns_parse(reply), (0, ["93.184.216.34", "nas.com"]))
-
-    def test_windows_text(self):
-        trace = "\r\nTracing route to 1.1.1.1 over a maximum of 4 hops\r\n\r\n  1    <1 ms    <1 ms    <1 ms  192.168.1.1 \r\n  2     *        *        *     Request timed out.\r\n  3     9 ms     8 ms     9 ms  100.64.0.1 \r\n"
-        echo = "Reply from 1.1.1.1: bytes=32 time=12ms TTL=57\r\nReply from 1.1.1.1: bytes=32 time<1ms TTL=57\r\n    Minimum = 0ms, Maximum = 12ms, Average = 6ms\r\n"
-        with mock.patch.multiple(hc, WINDOWS=True, run_cmd=lambda *a, **k: trace):
-            self.assertEqual(hc.first_hops("1.1.1.1"), ["192.168.1.1", "", "100.64.0.1"])
-        with mock.patch.multiple(hc, WINDOWS=True, run_cmd=lambda *a, **k: echo):
-            self.assertEqual(hc.ping("1.1.1.1", 2)[0], [12.0, 1.0])
-
-    def test_windows_facts(self):
-        reply = {"iface": "Ethernet", "mac": "aa:bb:cc:dd:ee:ff", "ip": "192.168.1.9", "prefix": 24, "gateway": "192.168.1.1", "speed": 1000, "duplex": "full",
-                 "wireless": False, "vpn": False, "dns": ["192.168.1.1"], "defaults": ["Ethernet via 192.168.1.1"], "v6": [], "v6_routers": []}
-        self.assertEqual({w for w in reply if f"{w}=" not in hc.WINDOWS_FACTS}, set())     # the PowerShell fills every field
-        with mock.patch.object(hc, "run_cmd", return_value=json.dumps(reply)):
-            self.assertEqual(str(hc.facts_windows().lan), "192.168.1.0/24")
 
 
 class Lan(unittest.TestCase):
@@ -161,6 +187,33 @@ class BusyLine(unittest.TestCase):
             with mock.patch.object(hc, "tcp_open", connect), mock.patch.object(hc.urllib.request, "urlopen", lambda *a, **k: Reply()):
                 hc.check_bufferbloat(run)
             self.assertEqual(run.findings[0]["status"], status, run.findings)
+
+    def test_download_that_runs_over_does_not_stop_the_upload(self):
+        run, started = make_run(["--bufferbloat"]), []
+
+        class Slow:                                          # each download ends 0.1 s after its 1 s turn is over
+            reads = 0
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self, n=0):
+                self.reads += 1
+                if self.reads > 1:
+                    hc.time.sleep(1.1)
+                    return b""
+                return b"x" * 2_000_000
+
+        def urlopen(request, timeout):
+            if request.data is None:
+                return Slow()
+            started.append(1)
+            for _ in request.data:                           # too slow to finish before the leftover downloads do
+                hc.time.sleep(0.05)
+            return mock.MagicMock()
+
+        with mock.patch.multiple(hc, BUSY_SECONDS=1, tcp_open=lambda *a: True), mock.patch.object(hc.urllib.request, "urlopen", urlopen):
+            hc.check_bufferbloat(run)
+        self.assertEqual(len(started), 4)
+        self.assertEqual(titles(run), ["Little lag during downloads", "Little lag during uploads"])
 
 
 if __name__ == "__main__":
